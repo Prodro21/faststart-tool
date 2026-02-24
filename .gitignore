@@ -1,0 +1,8 @@
+.DS_Store
+build/
+build-*/
+*.zip
+FaststartTool/FaststartTool/Resources/ffmpeg
+FaststartTool/FaststartTool/Resources/ffmpeg-universal
+FaststartTool/FaststartTool/Resources/ffprobe
+FaststartTool/FaststartTool/Resources/ffprobe-universal
