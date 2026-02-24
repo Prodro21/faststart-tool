@@ -1,4 +1,4 @@
-# ⚡ Faststart Tool
+# Faststart Tool
 
 A standalone macOS app that checks and fixes MP4 faststart (moov atom positioning) with drag-and-drop simplicity. Built for preparing video files for MT import.
 
@@ -6,7 +6,6 @@ A standalone macOS app that checks and fixes MP4 faststart (moov atom positionin
 
 MP4 files store metadata (the "moov atom") that can be at either the beginning or end of the file. When it's at the end, players and tools like MT have to download/read the entire file before they can start playing. **Faststart** moves the moov atom to the front, enabling instant playback.
 
-This app automates the manual Terminal workflow:
 1. **Drop** a video file onto the app
 2. It automatically **checks** if faststart is applied (`ffprobe`)
 3. If not, **one click** to fix it (`ffmpeg -c copy -movflags +faststart`)
@@ -15,55 +14,183 @@ This app automates the manual Terminal workflow:
 
 No re-encoding — just remuxes the container, so it's fast even on large files.
 
-## Quick Start
+## Download
 
-### 1. Clone / Download
+Check [Releases](../../releases) for a pre-built, signed, and notarized `.app` that works on any Mac (Apple Silicon + Intel).
 
-Download or unzip this project folder.
+## Building from Source
 
-### 2. Get FFmpeg Binaries
-
-Run the setup script to download static ffmpeg/ffprobe binaries for your Mac:
+### 1. Clone
 
 ```bash
-cd FaststartTool
+git clone https://github.com/Prodro21/faststart-tool.git
+cd faststart-tool/FaststartTool
+```
+
+### 2. Download FFmpeg Binaries
+
+```bash
 chmod +x setup_ffmpeg.sh
 ./setup_ffmpeg.sh
 ```
 
-This automatically detects your architecture (Apple Silicon or Intel) and downloads the appropriate binaries into `FaststartTool/Resources/`.
+This detects your architecture (Apple Silicon or Intel) and downloads static ffmpeg/ffprobe binaries into `FaststartTool/Resources/`.
 
-> **Alternative:** If you already have ffmpeg installed via Homebrew, you can skip this — the app will fall back to system ffmpeg. But bundling the binaries makes it truly standalone.
+> **Note:** The app falls back to system ffmpeg if bundled binaries aren't found, but bundling makes it standalone.
 
-### 3. Open in Xcode
+### 3. Build with Xcode
 
 ```bash
-open FaststartTool.xcodeproj
+xcodebuild -project FaststartTool.xcodeproj \
+  -scheme FaststartTool \
+  -configuration Release \
+  -derivedDataPath ./build \
+  MACOSX_DEPLOYMENT_TARGET=13.0 \
+  CODE_SIGN_IDENTITY="-" \
+  CODE_SIGNING_REQUIRED=NO \
+  CODE_SIGNING_ALLOWED=NO
 ```
 
-### 4. Add Resources to Xcode
+### 4. Bundle FFmpeg into the App
 
-In Xcode's project navigator:
-1. Right-click the **FaststartTool** group → **Add Files to "FaststartTool"**
-2. Select the `Resources` folder (containing ffmpeg and ffprobe)
-3. Ensure **"Copy items if needed"** is **unchecked**
-4. Ensure **"Create folder references"** is selected
-5. Click **Add**
+The xcodeproj doesn't include ffmpeg in its build phases, so copy them manually:
 
-Then verify the binaries are in **Build Phases → Copy Bundle Resources**:
-- Click your target → Build Phases → Copy Bundle Resources
-- If `ffmpeg` and `ffprobe` aren't listed, click **+** and add them
+```bash
+APP="build/Build/Products/Release/FaststartTool.app"
+mkdir -p "$APP/Contents/Resources"
+cp FaststartTool/Resources/ffmpeg "$APP/Contents/Resources/ffmpeg"
+cp FaststartTool/Resources/ffprobe "$APP/Contents/Resources/ffprobe"
+chmod +x "$APP/Contents/Resources/ffmpeg" "$APP/Contents/Resources/ffprobe"
+codesign -s - --force --deep "$APP"
+```
 
-### 5. Build & Run
+The app is now at `build/Build/Products/Release/FaststartTool.app`.
 
-Press **⌘R** in Xcode. That's it!
+## Building a Universal Binary (arm64 + Intel)
 
-### 6. (Optional) Export as Standalone .app
+To support both Apple Silicon and Intel Macs:
 
-To share with others who don't have Xcode:
-1. **Product → Archive** in Xcode
-2. **Distribute App → Direct Distribution**
-3. The exported `.app` bundle will include ffmpeg/ffprobe inside it
+### 1. Download both architectures
+
+```bash
+# Run setup_ffmpeg.sh for your native arch first, then download the other:
+TEMP=$(mktemp -d)
+
+# Download Intel binaries
+curl -L -o "$TEMP/ffmpeg-intel.zip" "https://ffmpeg.martin-riedl.de/redirect/latest/macos/amd64/release/ffmpeg.zip"
+curl -L -o "$TEMP/ffprobe-intel.zip" "https://ffmpeg.martin-riedl.de/redirect/latest/macos/amd64/release/ffprobe.zip"
+unzip -o -q "$TEMP/ffmpeg-intel.zip" -d "$TEMP/ffmpeg-intel"
+unzip -o -q "$TEMP/ffprobe-intel.zip" -d "$TEMP/ffprobe-intel"
+
+# Create universal fat binaries
+lipo -create FaststartTool/Resources/ffmpeg $(find "$TEMP/ffmpeg-intel" -name "ffmpeg" -type f) \
+  -output FaststartTool/Resources/ffmpeg-universal
+lipo -create FaststartTool/Resources/ffprobe $(find "$TEMP/ffprobe-intel" -name "ffprobe" -type f) \
+  -output FaststartTool/Resources/ffprobe-universal
+
+rm -rf "$TEMP"
+```
+
+### 2. Build universal app
+
+```bash
+xcodebuild -project FaststartTool.xcodeproj \
+  -scheme FaststartTool \
+  -configuration Release \
+  -derivedDataPath ./build \
+  MACOSX_DEPLOYMENT_TARGET=13.0 \
+  CODE_SIGN_IDENTITY="-" \
+  CODE_SIGNING_REQUIRED=NO \
+  CODE_SIGNING_ALLOWED=NO \
+  ARCHS="arm64 x86_64" \
+  ONLY_ACTIVE_ARCH=NO
+```
+
+### 3. Bundle universal binaries
+
+```bash
+APP="build/Build/Products/Release/FaststartTool.app"
+mkdir -p "$APP/Contents/Resources"
+cp FaststartTool/Resources/ffmpeg-universal "$APP/Contents/Resources/ffmpeg"
+cp FaststartTool/Resources/ffprobe-universal "$APP/Contents/Resources/ffprobe"
+chmod +x "$APP/Contents/Resources/ffmpeg" "$APP/Contents/Resources/ffprobe"
+codesign -s - --force --deep "$APP"
+```
+
+## Signing and Notarization
+
+To distribute without Gatekeeper warnings, you need an Apple Developer ID certificate ($99/yr).
+
+### 1. Build with Developer ID
+
+```bash
+xcodebuild -project FaststartTool.xcodeproj \
+  -scheme FaststartTool \
+  -configuration Release \
+  -derivedDataPath ./build \
+  MACOSX_DEPLOYMENT_TARGET=13.0 \
+  CODE_SIGN_IDENTITY="Developer ID Application: Your Name (TEAMID)" \
+  CODE_SIGN_STYLE=Manual \
+  DEVELOPMENT_TEAM=TEAMID \
+  ARCHS="arm64 x86_64" \
+  ONLY_ACTIVE_ARCH=NO \
+  ENABLE_HARDENED_RUNTIME=YES
+```
+
+### 2. Sign everything (including embedded binaries)
+
+```bash
+APP="build/Build/Products/Release/FaststartTool.app"
+IDENTITY="Developer ID Application: Your Name (TEAMID)"
+
+# Bundle ffmpeg/ffprobe (use universal binaries for both architectures)
+mkdir -p "$APP/Contents/Resources"
+cp FaststartTool/Resources/ffmpeg-universal "$APP/Contents/Resources/ffmpeg"
+cp FaststartTool/Resources/ffprobe-universal "$APP/Contents/Resources/ffprobe"
+chmod +x "$APP/Contents/Resources/ffmpeg" "$APP/Contents/Resources/ffprobe"
+
+# Sign embedded binaries first, then the app
+codesign --force --options runtime --sign "$IDENTITY" "$APP/Contents/Resources/ffmpeg"
+codesign --force --options runtime --sign "$IDENTITY" "$APP/Contents/Resources/ffprobe"
+codesign --force --options runtime --sign "$IDENTITY" "$APP"
+
+# Verify
+codesign --verify --deep --strict "$APP"
+```
+
+### 3. Store notarization credentials (one-time setup)
+
+Generate an app-specific password at [appleid.apple.com](https://appleid.apple.com) (Sign-In and Security > App-Specific Passwords), then:
+
+```bash
+xcrun notarytool store-credentials "YOUR_PROFILE_NAME" \
+  --apple-id "your@email.com" \
+  --team-id "TEAMID"
+# Paste app-specific password when prompted
+```
+
+### 4. Notarize
+
+```bash
+# Create zip for submission
+ditto -c -k --keepParent "$APP" /tmp/FaststartTool-notarize.zip
+
+# Submit and wait
+xcrun notarytool submit /tmp/FaststartTool-notarize.zip \
+  --keychain-profile "YOUR_PROFILE_NAME" \
+  --wait
+
+# Staple the ticket to the app
+xcrun stapler staple "$APP"
+```
+
+### 5. Zip for distribution
+
+```bash
+zip -r -y FaststartTool.zip FaststartTool.app
+```
+
+Recipients can now double-click to open with zero Gatekeeper warnings.
 
 ## Project Structure
 
@@ -75,6 +202,7 @@ FaststartTool/
     ├── FaststartToolApp.swift    # App entry point
     ├── ContentView.swift         # UI — drop zone, status, actions
     ├── FaststartEngine.swift     # Core logic — ffprobe check, ffmpeg fix
+    ├── FaststartTool.entitlements
     └── Resources/
         ├── ffmpeg               # (created by setup script)
         └── ffprobe              # (created by setup script)
@@ -86,25 +214,25 @@ FaststartTool/
 ```bash
 ffprobe -v debug input.mp4 2>&1 | grep seeks
 ```
-- `seeks: 0` on the "Before" line → faststart is applied
-- `seeks: 1` → moov atom is at the end, needs fixing
+- `seeks:0` on the "Before avformat_find_stream_info" line = faststart applied
+- `seeks:1` = moov atom is at the end, needs fixing
 
 ### Fixing (ffmpeg)
 ```bash
 ffmpeg -i input.mp4 -c copy -movflags +faststart -y output_faststart.mp4
 ```
-- `-c copy` = stream copy, no re-encoding (fast!)
+- `-c copy` = stream copy, no re-encoding (fast)
 - `-movflags +faststart` = move moov atom to front
-- Output file gets `_faststart` suffix
+- Output file gets `_faststart` suffix, placed next to the original
 
 ### Verification
-After fixing, the app automatically re-runs the ffprobe check on the output file to confirm `seeks: 0`.
+After fixing, the app re-runs ffprobe on the output file to confirm `seeks:0`.
 
 ## Requirements
 
 - macOS 13.0 (Ventura) or later
-- Xcode 15+ (for building)
-- No ffmpeg installation needed if you run the setup script
+- Xcode (for building from source)
+- Apple Developer ID certificate (for signing/notarization — optional for personal use)
 
 ## Supported Formats
 
@@ -116,12 +244,11 @@ After fixing, the app automatically re-runs the ffprobe check on the output file
 
 **"ffmpeg not found"** — Run `setup_ffmpeg.sh` or install via `brew install ffmpeg`
 
-**"Operation not permitted"** — The app may need access to the folder containing your video. Go to System Preferences → Privacy & Security → Files and Folders.
+**"Operation not permitted"** — The app needs file access. Go to System Settings > Privacy & Security > Files and Folders.
 
-**Quarantine warning** — If macOS blocks the bundled ffmpeg binary:
+**Quarantine warning (ad-hoc builds only)** — Remove quarantine:
 ```bash
-xattr -dr com.apple.quarantine FaststartTool.app/Contents/Resources/ffmpeg
-xattr -dr com.apple.quarantine FaststartTool.app/Contents/Resources/ffprobe
+xattr -dr com.apple.quarantine FaststartTool.app
 ```
 
 ## License
