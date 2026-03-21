@@ -192,20 +192,77 @@ zip -r -y FaststartTool.zip FaststartTool.app
 
 Recipients can now double-click to open with zero Gatekeeper warnings.
 
-## Project Structure
+---
+
+## Windows
+
+### 1. Clone
+
+```powershell
+git clone https://github.com/Prodro21/faststart-tool.git
+cd faststart-tool\Windows
+```
+
+### 2. Download FFmpeg Binaries
+
+```powershell
+powershell -ExecutionPolicy Bypass -File setup_ffmpeg.ps1
+```
+
+This downloads ffmpeg and ffprobe from [gyan.dev](https://www.gyan.dev/ffmpeg/builds/) and places them next to the script.
+
+### 3. Run directly (no build needed)
+
+```powershell
+powershell -ExecutionPolicy Bypass -File FaststartTool.ps1
+```
+
+### 4. Build standalone EXE (optional)
+
+```powershell
+# Install ps2exe (one-time)
+Install-Module -Name ps2exe -Scope CurrentUser
+
+# Compile to EXE
+Invoke-PS2EXE -InputFile FaststartTool.ps1 `
+  -OutputFile FaststartTool.exe `
+  -noConsole `
+  -title "Faststart Tool" `
+  -version "1.0.0.0"
+```
+
+### 5. Bundle for distribution
+
+Create a zip with all three files:
 
 ```
 FaststartTool/
-├── setup_ffmpeg.sh              # Downloads ffmpeg binaries
-├── FaststartTool.xcodeproj/     # Xcode project
-└── FaststartTool/
-    ├── FaststartToolApp.swift    # App entry point
-    ├── ContentView.swift         # UI — drop zone, status, actions
-    ├── FaststartEngine.swift     # Core logic — ffprobe check, ffmpeg fix
-    ├── FaststartTool.entitlements
-    └── Resources/
-        ├── ffmpeg               # (created by setup script)
-        └── ffprobe              # (created by setup script)
+├── FaststartTool.exe    # Compiled app
+├── ffmpeg.exe           # Bundled
+└── ffprobe.exe          # Bundled
+```
+
+The app looks for `ffmpeg.exe` and `ffprobe.exe` next to itself first, then falls back to system PATH.
+
+---
+
+## Project Structure
+
+```
+├── FaststartTool/                   # macOS (SwiftUI)
+│   ├── setup_ffmpeg.sh              # Downloads ffmpeg binaries
+│   ├── FaststartTool.xcodeproj/     # Xcode project
+│   └── FaststartTool/
+│       ├── FaststartToolApp.swift    # App entry point
+│       ├── ContentView.swift         # UI — drop zone, status, actions
+│       ├── FaststartEngine.swift     # Core logic — ffprobe check, ffmpeg fix
+│       ├── FaststartTool.entitlements
+│       └── Resources/
+│           ├── ffmpeg               # (created by setup script)
+│           └── ffprobe              # (created by setup script)
+└── Windows/                         # Windows (PowerShell + WinForms)
+    ├── setup_ffmpeg.ps1             # Downloads ffmpeg binaries
+    └── FaststartTool.ps1            # App source
 ```
 
 ## How It Works Under the Hood
@@ -230,9 +287,15 @@ After fixing, the app re-runs ffprobe on the output file to confirm `seeks:0`.
 
 ## Requirements
 
+**macOS:**
 - macOS 13.0 (Ventura) or later
 - Xcode (for building from source)
 - Apple Developer ID certificate (for signing/notarization — optional for personal use)
+
+**Windows:**
+- Windows 10/11
+- PowerShell 5.1+ (included with Windows)
+- ps2exe module (for compiling to EXE — optional)
 
 ## Supported Formats
 
